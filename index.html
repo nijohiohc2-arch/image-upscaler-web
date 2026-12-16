@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>이미지 업스케일러</title>
+<meta name="description" content="사진과 이미지를 2배, 3배, 4배로 키우는 업스케일링 도구입니다. 이미지를 올리고 확대 방식(Lanczos, 바이큐빅, 쌍선형)과 선명도를 고른 뒤, 원본과 결과를 슬라이더로 비교하고 PNG, JPG, WebP로 저장합니다. 밝고 차분한 작업대 느낌이며 이미지 리사이저나 이미지 확대기와 비슷합니다.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#eceff3; --panel:#ffffff; --ink:#15191f; --muted:#5b6572; --line:#d3d9e1;
+  --accent:#2f43d9; --accent-ink:#ffffff; --stage:#dde2e8; --c1:#e4e8ed; --c2:#f1f3f6; --err:#b3261e;
+  color-scheme:light dark;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f1216; --panel:#171b21; --ink:#e8ecf1; --muted:#98a2b0; --line:#2a313a;
+    --accent:#8190ff; --accent-ink:#0f1216; --stage:#0b0d10; --c1:#161a1f; --c2:#1d2229; --err:#ff8a80;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0f1216; --panel:#171b21; --ink:#e8ecf1; --muted:#98a2b0; --line:#2a313a;
+  --accent:#8190ff; --accent-ink:#0f1216; --stage:#0b0d10; --c1:#161a1f; --c2:#1d2229; --err:#ff8a80;
+}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*,*::before,*::after{box-sizing:inherit}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "IBM Plex Sans KR",system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+.app{max-width:1200px;margin:0 auto;padding:22px 16px 40px;display:grid;gap:16px;grid-template-columns:minmax(0,1fr) 320px;align-items:start}
+header{grid-column:1/-1}
+h1{margin:0 0 4px;font-size:24px;font-weight:600;letter-spacing:-.01em}
+.sub{margin:0;color:var(--muted);max-width:60ch}
+@media (max-width:820px){.app{grid-template-columns:minmax(0,1fr)}}
+
+.stagebox{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.viewport{display:flex;background:var(--stage);max-height:72vh;overflow:auto;min-height:340px}
+.drop{margin:16px;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;
+  border:2px dashed var(--line);border-radius:10px;padding:32px 16px;cursor:pointer;color:var(--muted)}
+.drop strong{font-size:18px;font-weight:600;color:var(--ink)}
+.drop:hover,.drop.over,.drop:focus-within{border-color:var(--accent);color:var(--ink)}
+body.loaded .drop{display:none}
+.stage{display:none;position:relative;margin:auto;flex:none;
+  background:repeating-conic-gradient(var(--c1) 0% 25%,var(--c2) 0% 50%) 50%/16px 16px;--pct:50%}
+body.loaded .stage{display:block}
+.stage canvas{display:block;width:100%;height:auto}
+#after{position:absolute;inset:0;height:100%;display:none;clip-path:inset(0 0 0 var(--pct))}
+body.done #after{display:block}
+.divider{display:none;position:absolute;top:0;bottom:0;left:var(--pct);width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.35);pointer-events:none}
+body.done .divider{display:block}
+.tag{position:absolute;top:8px;padding:2px 8px;border-radius:6px;font-size:12px;background:rgba(15,18,22,.72);color:#fff;pointer-events:none;display:none}
+.tag.l{left:8px}.tag.r{right:8px}
+body.done .tag{display:block}
+.bar{display:none;gap:16px;align-items:center;padding:10px 14px;border-top:1px solid var(--line)}
+body.done .bar{display:flex}
+.bar input[type=range]{flex:1;min-width:0}
+.zoom{display:flex;gap:6px}
+
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;display:grid;gap:14px}
+.field{display:grid;gap:6px}
+.lab{display:flex;justify-content:space-between;font-weight:500}
+.lab output{color:var(--muted);font-weight:400}
+select,button{font:inherit;color:var(--ink)}
+select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:transparent;padding:9px 0;cursor:pointer}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);font-weight:600}
+.seg button:disabled{opacity:.35;cursor:not-allowed}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:9px 12px;cursor:pointer}
+.btn:hover:not(:disabled){border-color:var(--accent)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600;padding:11px 12px}
+.btn.sm{padding:6px 10px;font-size:13px}
+.btn[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.info{color:var(--muted);font-size:14px;margin:0}
+.prog{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:var(--accent)}
+.status{margin:0;min-height:1.5em;font-size:14px}
+.status.err{color:var(--err)}
+.note{margin:0;font-size:13px;color:var(--muted);border-top:1px solid var(--line);padding-top:12px}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>이미지 업스케일러</h1>
+    <p class="sub">사진을 2~4배로 키웁니다. 모든 처리는 이 브라우저 안에서 이뤄지고, 이미지는 어디로도 전송되지 않아요.</p>
+  </header>
+
+  <section class="stagebox" aria-label="미리보기">
+    <div class="viewport" id="viewport">
+      <label class="drop" id="drop">
+        <input type="file" id="file" accept="image/*" hidden>
+        <strong>이미지를 끌어다 놓으세요</strong>
+        <span>또는 눌러서 파일 선택 · 붙여넣기(Ctrl+V)도 돼요</span>
+      </label>
+      <div class="stage" id="stage">
+        <canvas id="before"></canvas>
+        <canvas id="after"></canvas>
+        <div class="divider"></div>
+        <span class="tag l">원본</span><span class="tag r">결과</span>
+      </div>
+    </div>
+    <div class="bar">
+      <input type="range" id="cmp" min="0" max="100" value="50" aria-label="원본과 결과 비교 위치">
+      <div class="zoom">
+        <button class="btn sm" id="zFit" aria-pressed="true">화면에 맞춤</button>
+        <button class="btn sm" id="zOne" aria-pressed="false">실제 픽셀</button>
+      </div>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <div class="field">
+      <span class="lab" id="lScale">배율</span>
+      <div class="seg" id="seg" role="group" aria-labelledby="lScale">
+        <button data-s="2" aria-pressed="true">2×</button>
+        <button data-s="3" aria-pressed="false">3×</button>
+        <button data-s="4" aria-pressed="false">4×</button>
+      </div>
+    </div>
+    <div class="field">
+      <label class="lab" for="method">확대 방식</label>
+      <select id="method">
+        <option value="lanczos">Lanczos · 가장 선명</option>
+        <option value="bicubic">바이큐빅 · 부드럽고 안정적</option>
+        <option value="bilinear">쌍선형 · 가장 빠름</option>
+      </select>
+    </div>
+    <div class="field">
+      <label class="lab" for="sharp">선명도 <output id="sharpv">40</output></label>
+      <input type="range" id="sharp" min="0" max="100" value="40">
+    </div>
+    <div class="field">
+      <label class="lab" for="format">저장 형식</label>
+      <select id="format">
+        <option value="png">PNG · 무손실</option>
+        <option value="jpg">JPG</option>
+        <option value="webp">WebP</option>
+      </select>
+    </div>
+    <div class="field" id="qf" hidden>
+      <label class="lab" for="quality">품질 <output id="qualv">92</output></label>
+      <input type="range" id="quality" min="50" max="100" value="92">
+    </div>
+    <p class="info" id="info">이미지를 올리면 결과 크기가 여기에 표시돼요.</p>
+    <div class="prog" id="prog" hidden><i id="progbar"></i></div>
+    <button class="btn primary" id="run" disabled>업스케일</button>
+    <button class="btn" id="save" disabled>결과 저장</button>
+    <button class="btn" id="change" hidden>다른 이미지 선택</button>
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+    <p class="note">AI 복원이 아니라 보간과 선명화로 키우는 방식이에요. 원본에 없는 디테일을 새로 만들어 내지는 않고, 확대한 윤곽을 또렷하게 다듬어 줍니다.</p>
+  </aside>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const tick = () => new Promise(r => setTimeout(r, 0));
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const MAX_PX = IOS ? 16e6 : 50e6, MAX_SIDE = 16384;
+const S = { scale: 2, src: null, w: 0, h: 0, alpha: false, name: 'image', busy: false, done: false, zoom: 'fit', dl: undefined, ms: 0 };
+const fmt = n => n.toLocaleString('ko-KR');
+
+function msg(t, err) { const s = $('#status'); s.textContent = t || ''; s.className = 'status' + (err ? ' err' : ''); }
+
+/* ---------- 리샘플링 커널 ---------- */
+function kernel(type) {
+  if (type === 'lanczos') return { r: 3, f: x => { x = Math.abs(x); if (x < 1e-8) return 1; if (x >= 3) return 0; const p = Math.PI * x; return 3 * Math.sin(p) * Math.sin(p / 3) / (p * p); } };
+  if (type === 'bicubic') return { r: 2, f: x => { x = Math.abs(x); const a = -0.5; if (x < 1) return (a + 2) * x * x * x - (a + 3) * x * x + 1; if (x < 2) return a * x * x * x - 5 * a * x * x + 8 * a * x - 4 * a; return 0; } };
+  return { r: 1, f: x => { x = Math.abs(x); return x < 1 ? 1 - x : 0; } };
+}
+function weights(src, dst, k) {
+  const taps = k.r * 2, idx = new Int32Array(dst * taps), w = new Float32Array(dst * taps), sc = dst / src;
+  for (let i = 0; i < dst; i++) {
+    const c = (i + .5) / sc - .5, st = Math.floor(c) - k.r + 1; let sum = 0;
+    for (let t = 0; t < taps; t++) {
+      const p = st + t, v = k.f(c - p), j = i * taps + t;
+      w[j] = v; sum += v; idx[j] = p < 0 ? 0 : p >= src ? src - 1 : p;
+    }
+    for (let t = 0; t < taps; t++) w[i * taps + t] /= sum;
+  }
+  return { idx, w, taps };
+}
+function hrow(s, so, d, dof, oW, wt) {
+  const { idx, w, taps } = wt;
+  for (let x = 0, j = 0; x < oW; x++) {
+    let r = 0, g = 0, b = 0, a = 0;
+    for (let t = 0; t < taps; t++, j++) {
+      const p = so + (idx[j] << 2), q = w[j];
+      r += s[p] * q; g += s[p + 1] * q; b += s[p + 2] * q; a += s[p + 3] * q;
+    }
+    const o = dof + (x << 2);
+    d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = a;
+  }
+}
+async function sharpen(img, amt, onP) {
+  const { data, width: W, height: H } = img, stride = W * 4;
+  let prev = null, cur = data.slice(0, stride), last = performance.now();
+  for (let y = 0; y < H; y++) {
+    const next = y + 1 < H ? data.slice((y + 1) * stride, (y + 2) * stride) : cur;
+    const p = prev || cur, base = y * stride;
+    for (let x = 0; x < W; x++) {
+      const xl = (x > 0 ? x - 1 : x) << 2, xc = x << 2, xr = (x < W - 1 ? x + 1 : x) << 2;
+      for (let c = 0; c < 3; c++) {
+        const m = (p[xl + c] + p[xc + c] + p[xr + c] + cur[xl + c] + cur[xc + c] + cur[xr + c] + next[xl + c] + next[xc + c] + next[xr + c]) / 9;
+        const v = cur[xc + c];
+        data[base + xc + c] = v + amt * (v - m);
+      }
+    }
+    prev = cur; cur = next;
+    if (performance.now() - last > 40) { onP(y / H); await tick(); last = performance.now(); }
+  }
+}
+
+/* ---------- 업스케일 실행 ---------- */
+function setProg(p) { $('#progbar').style.width = Math.round(p * 100) + '%'; }
+async function run() {
+  if (S.busy || !S.src) return;
+  S.busy = true; S.done = false; document.body.classList.remove('done');
+  $('#run').disabled = true; $('#save').disabled = true; $('#prog').hidden = false; setProg(0); msg('계산 중…');
+  const t0 = performance.now(), k = S.scale, W = S.w, H = S.h, oW = W * k, oH = H * k;
+  const sharpAmt = $('#sharp').value / 100 * 1.5;
+  try {
+    const kern = kernel($('#method').value);
+    const src = new Uint8ClampedArray(S.src.data);
+    if (S.alpha) for (let i = 0; i < src.length; i += 4) { const a = src[i + 3] / 255; src[i] *= a; src[i + 1] *= a; src[i + 2] *= a; }
+    const wx = weights(W, oW, kern), wy = weights(H, oH, kern);
+    const tmp = new Uint8ClampedArray(oW * H * 4);
+    let last = performance.now();
+    for (let y = 0; y < H; y++) {
+      hrow(src, y * W * 4, tmp, y * oW * 4, oW, wx);
+      if (performance.now() - last > 40) { setProg(y / H * .35); await tick(); last = performance.now(); }
+    }
+    const out = new ImageData(oW, oH), rowLen = oW * 4, acc = new Float32Array(rowLen), { idx, w, taps } = wy;
+    for (let y = 0; y < oH; y++) {
+      acc.fill(0);
+      for (let t = 0; t < taps; t++) {
+        const base = idx[y * taps + t] * rowLen, q = w[y * taps + t];
+        for (let i = 0; i < rowLen; i++) acc[i] += tmp[base + i] * q;
+      }
+      const ro = y * rowLen;
+      out.data.set(acc, ro);
+      if (S.alpha) for (let i = 0; i < rowLen; i += 4) {
+        const a = out.data[ro + i + 3];
+        if (a > 0 && a < 255) { const f = 255 / a; out.data[ro + i] *= f; out.data[ro + i + 1] *= f; out.data[ro + i + 2] *= f; }
+      }
+      if (performance.now() - last > 40) { setProg(.35 + y / oH * .5); await tick(); last = performance.now(); }
+    }
+    if (sharpAmt > 0) await sharpen(out, sharpAmt, p => setProg(.85 + p * .14));
+    const cv = $('#after'); cv.width = oW; cv.height = oH;
+    cv.getContext('2d').putImageData(out, 0, 0);
+    S.done = true; S.ms = performance.now() - t0;
+    document.body.classList.add('done');
+    $('#save').disabled = false;
+    $('#info').textContent = `완료 · ${fmt(W)}×${fmt(H)} → ${fmt(oW)}×${fmt(oH)} · ${(S.ms / 1000).toFixed(1)}초`;
+    msg('');
+  } catch (e) {
+    console.error(e);
+    msg('메모리가 부족해 만들지 못했어요. 배율을 낮추거나 더 작은 이미지로 시도해 보세요.', true);
+  }
+  S.busy = false; $('#prog').hidden = true; $('#run').disabled = false; fit();
+}
+
+/* ---------- 이미지 불러오기 ---------- */
+async function loadFile(file) {
+  if (!file || !file.type.startsWith('image/')) { msg('이미지 파일만 열 수 있어요.', true); return; }
+  try {
+    const bmp = await createImageBitmap(file);
+    const cv = $('#before'); cv.width = bmp.width; cv.height = bmp.height;
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(bmp, 0, 0);
+    S.src = ctx.getImageData(0, 0, bmp.width, bmp.height);
+    S.w = bmp.width; S.h = bmp.height;
+    S.alpha = false;
+    for (let i = 3; i < S.src.data.length; i += 4) if (S.src.data[i] < 255) { S.alpha = true; break; }
+    S.name = (file.name || 'image').replace(/\.[^.]+$/, '').replace(/[^\w가-힣\- ]+/g, '_') || 'image';
+    S.done = false; bmp.close && bmp.close();
+    document.body.classList.remove('done'); document.body.classList.add('loaded');
+    $('#after').width = 1; $('#after').height = 1;
+    $('#change').hidden = false; $('#save').disabled = true; $('#cmp').value = 50; setCmp();
+    msg(''); refreshScale(); fit();
+  } catch (e) {
+    console.error(e);
+    msg('이 파일을 읽을 수 없어요. PNG, JPG, WebP 파일인지 확인해 주세요.', true);
+  }
+}
+function okScale(k) { return S.w * k * S.h * k <= MAX_PX && S.w * k <= MAX_SIDE && S.h * k <= MAX_SIDE; }
+function refreshScale() {
+  const btns = [...document.querySelectorAll('#seg button')];
+  btns.forEach(b => b.disabled = !okScale(+b.dataset.s));
+  if (!okScale(S.scale)) {
+    const ok = btns.filter(b => !b.disabled).map(b => +b.dataset.s);
+    S.scale = ok.length ? Math.max(...ok) : 0;
+  }
+  btns.forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.s === S.scale)));
+  const k = S.scale;
+  if (!k) { $('#info').textContent = '이미지가 너무 커서 2배로도 키울 수 없어요. 더 작은 이미지를 올려 주세요.'; $('#run').disabled = true; return; }
+  $('#run').disabled = S.busy;
+  if (!S.done) $('#info').textContent = `원본 ${fmt(S.w)}×${fmt(S.h)} → 결과 ${fmt(S.w * k)}×${fmt(S.h * k)} (${(S.w * k * S.h * k / 1e6).toFixed(1)} MP)`;
+}
+
+/* ---------- 보기 ---------- */
+function fit() {
+  if (!S.src) return;
+  const vp = $('#viewport'), stage = $('#stage'), aspect = S.w / S.h;
+  const wpx = (S.zoom === 'one' && S.done)
+    ? S.w * S.scale / (window.devicePixelRatio || 1)
+    : Math.max(160, Math.min(vp.clientWidth, window.innerHeight * .72 * aspect));
+  stage.style.width = wpx + 'px';
+}
+function setCmp() { $('#stage').style.setProperty('--pct', $('#cmp').value + '%'); }
+function setZoom(z) {
+  S.zoom = z;
+  $('#zFit').setAttribute('aria-pressed', String(z === 'fit'));
+  $('#zOne').setAttribute('aria-pressed', String(z === 'one'));
+  fit();
+}
+
+/* ---------- 저장 ---------- */
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename; a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+async function save() {
+  if (!S.done) return;
+  const f = $('#format').value, type = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' }[f];
+  let cv = $('#after');
+  try {
+    if (f === 'jpg' && S.alpha) {
+      const t = document.createElement('canvas'); t.width = cv.width; t.height = cv.height;
+      const c = t.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, t.width, t.height); c.drawImage(cv, 0, 0); cv = t;
+    }
+    const blob = await new Promise(r => cv.toBlob(r, type, $('#quality').value / 100));
+    if (!blob) { msg('파일을 만들지 못했어요. 배율을 낮춰 다시 시도해 보세요.', true); return; }
+    const ext = blob.type === 'image/jpeg' ? 'jpg' : blob.type === 'image/webp' ? 'webp' : 'png';
+    const filename = `${S.name}_x${S.scale}.${ext}`;
+    if (S.dl) {
+      await S.dl.save({ filename, data: blob });
+    } else {
+      downloadBlob(blob, filename);
+    }
+    msg('저장했어요.');
+  } catch (e) {
+    const c = e && e.code;
+    if (c === 'declined') msg('저장을 취소했어요.');
+    else if (c === 'host_unavailable') msg('이 앱에서는 저장할 수 없어요. 컴퓨터나 브라우저에서 열어 주세요.', true);
+    else msg('저장하지 못했어요. 잠시 후 다시 시도해 주세요.', true);
+  }
+}
+
+/* ---------- 이벤트 ---------- */
+$('#file').addEventListener('change', e => { loadFile(e.target.files[0]); e.target.value = ''; });
+$('#change').addEventListener('click', () => $('#file').click());
+$('#run').addEventListener('click', run);
+$('#save').addEventListener('click', save);
+$('#seg').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || b.disabled) return;
+  S.scale = +b.dataset.s; S.done = false; document.body.classList.remove('done'); $('#save').disabled = true; refreshScale(); fit();
+});
+$('#cmp').addEventListener('input', setCmp);
+$('#zFit').addEventListener('click', () => setZoom('fit'));
+$('#zOne').addEventListener('click', () => setZoom('one'));
+$('#sharp').addEventListener('input', e => $('#sharpv').textContent = e.target.value);
+$('#quality').addEventListener('input', e => $('#qualv').textContent = e.target.value);
+$('#format').addEventListener('change', e => { $('#qf').hidden = e.target.value === 'png'; });
+const vp = $('#viewport');
+['dragenter', 'dragover'].forEach(n => vp.addEventListener(n, e => { e.preventDefault(); $('#drop').classList.add('over'); }));
+['dragleave', 'drop'].forEach(n => vp.addEventListener(n, e => { e.preventDefault(); $('#drop').classList.remove('over'); }));
+vp.addEventListener('drop', e => loadFile(e.dataTransfer.files[0]));
+window.addEventListener('paste', e => {
+  const it = [...(e.clipboardData ? e.clipboardData.items : [])].find(i => i.type.startsWith('image/'));
+  if (it) loadFile(it.getAsFile());
+});
+window.addEventListener('resize', fit);
+
+(async () => {
+  try { S.dl = (window.claude && await claude.use('downloads')) || null; } catch (e) { S.dl = null; }
+})();
+</script>
+</body>
+</html>
